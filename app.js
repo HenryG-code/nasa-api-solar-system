@@ -1,3 +1,5 @@
+import { heliocentricLongitude, moonLongitude } from "./ephemeris.js";
+
 const NASA_APOD_ENDPOINT = "https://api.nasa.gov/planetary/apod";
 const NASA_LIBRARY_ENDPOINT = "https://images-api.nasa.gov/search";
 const DEFAULT_API_KEY = "DEMO_KEY";
@@ -259,6 +261,9 @@ const elements = {
   livePillText: document.querySelector("#livePillText"),
   navIssValue: document.querySelector("#navIssValue"),
   canvasFrame: document.querySelector(".canvas-frame"),
+  timeBar: document.querySelector("#timeBar"),
+  timeStatus: document.querySelector("#timeStatus"),
+  simDate: document.querySelector("#simDate"),
   zoomOutButton: document.querySelector("#zoomOutButton"),
   selectionFacts: document.querySelector("#selectionFacts"),
   soundToggle: document.querySelector("#soundToggle"),
@@ -506,7 +511,8 @@ function planetScaleFactor(width) {
 
 // How large the chosen body should appear once zoomed in.
 function zoomScaleFor(node, layout, width, height) {
-  const mobileSpace = ((state.mapSafe || {}).hudTop || height - 200) - 170;
+  // Phones: the solar system has its own band between heading and card.
+  const mobileSpace = layout.bottom - layout.top;
   const desired = layout.mobile
     ? Math.max(90, Math.min(width * 0.5, mobileSpace * 0.8))
     : Math.min(height * 0.36, width * 0.26, 300);
@@ -528,8 +534,8 @@ function applyCamera(layout, width, height, time) {
   const safe = state.mapSafe || {};
   const anchor = target
     ? layout.mobile
-      ? { x: width / 2, y: (150 + (safe.hudTop || height - 200) - 12) / 2 }
-      : { x: width * 0.6, y: (layout.top + layout.bottom) / 2 }
+      ? { x: width / 2, y: (layout.top + layout.bottom) / 2 }
+      : { x: layout.wide ? layout.focusX : width * 0.6, y: (layout.top + layout.bottom) / 2 }
     : pivot;
   const targetZoom = target ? zoomScaleFor(target, layout, width, height) : 1;
   const from = camera.from;
@@ -628,12 +634,75 @@ const ORRERY = {
   innerAu: 0.39,
   outerAu: 30.05,
   evenWeight: 0.42,
-  innerPeriodMs: 28000,
-  periodExponent: 1.05,
-  moonPeriodMs: 7000,
 };
 
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+/* ---------- Simulation clock ---------- */
+
+// Planets are drawn where they really are at simulation time. "Live" keeps
+// it on the real clock (the planets barely move: Mercury, the fastest,
+// covers about 4 degrees a day); faster speeds play the orbits forward.
+const simulation = {
+  timeMs: Date.now(),
+  speed: 1, // simulated seconds per real second
+  lastFrame: null,
+  shownLabel: "",
+};
+
+function advanceSimulation(frameTime) {
+  const dt = simulation.lastFrame == null ? 0 : clamp(frameTime - simulation.lastFrame, 0, 100);
+  simulation.lastFrame = frameTime;
+
+  if (simulation.speed === 1) {
+    simulation.timeMs = Date.now();
+  } else {
+    simulation.timeMs += dt * simulation.speed;
+  }
+
+  renderSimulationDate();
+}
+
+function setSimulationSpeed(speed) {
+  simulation.speed = speed;
+
+  if (speed === 1) {
+    simulation.timeMs = Date.now();
+  }
+
+  elements.timeBar.querySelectorAll("[data-speed]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(Number(button.dataset.speed) === speed));
+  });
+  elements.timeBar.classList.toggle("is-live", speed === 1);
+  elements.timeStatus.lastChild.textContent = speed === 1 ? " Live" : " Simulated";
+  simulation.shownLabel = "";
+  renderSimulationDate();
+}
+
+function renderSimulationDate() {
+  const date = new Date(simulation.timeMs);
+  const label =
+    simulation.speed === 1
+      ? date.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+      : date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+  if (label !== simulation.shownLabel) {
+    simulation.shownLabel = label;
+    elements.simDate.textContent = label;
+    elements.simDate.dateTime = date.toISOString();
+  }
+}
+
+function initializeTimeControls() {
+  elements.timeBar.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-speed]");
+
+    if (button) {
+      setSimulationSpeed(Number(button.dataset.speed));
+    }
+  });
+
+  setSimulationSpeed(1);
+}
+
 const planetDefinitions = nodeDefinitions.filter((node) => !node.parentId && node.realm !== "deep");
 
 function planetOrder(node) {
@@ -645,15 +714,28 @@ function planetOrder(node) {
 // measured from the overlay elements so the rings never sit under text.
 function measureMapSafeArea() {
   const frame = elements.mapOverlay.getBoundingClientRect();
-  // offsetTop/offsetHeight ignore the heading's fade-out transform, so a
-  // measurement taken while zoomed in matches the overview layout.
-  const heading = document.querySelector(".map-top");
+  // The heading's content (intro text and time controls), not the .map-top
+  // box: on phones that box also holds the solar system's spacer.
+  const headingBottom = Math.max(
+    ...[".map-intro", ".time-bar"].map((selector) => {
+      const element = document.querySelector(selector);
+      return element ? element.getBoundingClientRect().bottom - frame.top : 0;
+    }),
+  );
   const hud = document.querySelector(".map-hud")?.getBoundingClientRect();
 
   state.mapSafe = {
-    top: heading ? heading.offsetTop + heading.offsetHeight + 28 : 160,
+    top: headingBottom ? headingBottom + 28 : 160,
     bottom: hud ? frame.bottom - hud.top + 20 : 160,
     hudTop: measureHudTop(frame),
+    // Wide screens: the heading, time controls and info card form a left
+    // column; the solar system fills everything to its right.
+    leftColumnRight: Math.max(
+      ...[".map-top", ".map-hud > div"].map((selector) => {
+        const element = document.querySelector(selector)?.getBoundingClientRect();
+        return element ? element.right - frame.left : 0;
+      }),
+    ),
   };
 }
 
@@ -684,7 +766,8 @@ function syncMapLayout(time = 0) {
 
   state.hudChanged = false;
 
-  const layout = computeSolarLayout(frame.width, frame.height, time);
+  advanceSimulation(time);
+  const layout = computeSolarLayout(frame.width, frame.height);
   applyCamera(layout, frame.width, frame.height, time);
   state.solarLayout = layout;
   elements.canvasFrame.style.setProperty("--zoom", layout.zoom.toFixed(4));
@@ -737,17 +820,23 @@ function applyPlanetScale(width) {
   });
 }
 
-function computeSolarLayout(width, height, time = 0) {
+const WIDE_LAYOUT_MIN_WIDTH = 1100;
+const NAV_CLEARANCE = 96;
+
+function computeSolarLayout(width, height) {
   const mobile = width <= 720;
-  const safe = state.mapSafe || { top: 160, bottom: 160 };
-  const top = safe.top;
-  const bottom = height - safe.bottom;
-  const sun = { x: width / 2, y: (top + bottom) / 2 };
-  const maxRx = width / 2 - (mobile ? 20 : 72);
+  const wide = width > WIDE_LAYOUT_MIN_WIDTH;
+  const safe = state.mapSafe || { top: 160, bottom: 160, leftColumnRight: 0 };
+  // Wide screens: everything right of the left column, top to bottom.
+  const top = wide ? NAV_CLEARANCE : safe.top;
+  const bottom = wide ? height - 40 : height - safe.bottom;
+  const left = wide ? safe.leftColumnRight + 56 : mobile ? 20 : 72;
+  const right = width - (mobile ? 20 : 72);
+  const sun = { x: (left + right) / 2, y: (top + bottom) / 2 };
+  const maxRx = (right - left) / 2;
   const maxRy = Math.max(80, (bottom - top) / 2);
-  // A three-quarter overhead view where there is room; flatter screens get
-  // a lower angle, tall phones look almost straight down.
-  const tilt = clamp(maxRy / maxRx, mobile ? 0.62 : 0.4, 0.92);
+  // Seen from high above: nearly circular orbits where there is room.
+  const tilt = clamp(maxRy / maxRx, mobile ? 0.72 : 0.62, 0.95);
   const outerRx = Math.min(maxRx, maxRy / tilt);
   const innerRx = mobile ? 40 : Math.max(64, outerRx * 0.11);
   const auSpan = Math.sqrt(ORRERY.outerAu) - Math.sqrt(ORRERY.innerAu);
@@ -759,9 +848,11 @@ function computeSolarLayout(width, height, time = 0) {
     const fraction = ORRERY.evenWeight * even + (1 - ORRERY.evenWeight) * real;
     const orbitX = innerRx + fraction * (outerRx - innerRx);
     const orbitY = orbitX * tilt;
-    const period = ORRERY.innerPeriodMs * (node.au / ORRERY.innerAu) ** ORRERY.periodExponent;
-    // Counter-clockwise as seen from above the Sun's north pole.
-    const angle = index * GOLDEN_ANGLE + 0.9 - (time / period) * Math.PI * 2;
+    // Real heliocentric longitude at simulation time. Seen from above the
+    // Sun's north pole, with 0 degrees (the vernal equinox) to the right,
+    // planets move counter-clockwise; screen y points down, hence the minus.
+    const longitude = heliocentricLongitude(node.id, simulation.timeMs);
+    const angle = -longitude * (Math.PI / 180);
     const depth = Math.sin(angle); // +1 = nearest the viewer
 
     nodes.set(node.id, {
@@ -783,7 +874,8 @@ function computeSolarLayout(width, height, time = 0) {
     if (node.parentId && earth) {
       const gap = mars ? mars.orbitX - earth.orbitX : 30;
       const orbitX = clamp(gap * 0.32, 9, 18);
-      const angle = 1.2 - (time / ORRERY.moonPeriodMs) * Math.PI * 2;
+      // The Moon's real geocentric longitude.
+      const angle = -moonLongitude(simulation.timeMs) * (Math.PI / 180);
 
       nodes.set(node.id, {
         ...node,
@@ -813,7 +905,7 @@ function computeSolarLayout(width, height, time = 0) {
     }
   });
 
-  return { sun, nodes, tilt, top, bottom, mobile };
+  return { sun, nodes, tilt, top, bottom, mobile, wide, focusX: sun.x };
 }
 
 /* ---------- Labels ---------- */
@@ -1903,7 +1995,8 @@ function initializeStarfield() {
   }
 
   resize();
-  window.addEventListener("resize", resize);
+  // Follows the map section's own size (it grows with its content on phones).
+  new ResizeObserver(() => resize()).observe(elements.starfield);
   render();
 }
 
@@ -2502,6 +2595,7 @@ async function bootstrap() {
   initializeDestinationRail();
   initializeMapNodes();
   initializeZoomControls();
+  initializeTimeControls();
   initializeApiKeyForm();
   initializeDialog();
   initializeGalleryClicks();
