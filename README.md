@@ -17,7 +17,7 @@ Universe Atlas is a single-page, full-screen space explorer built with plain HTM
 | **Live from the ISS** | The opening screen plays NASA's official live HD camera feed from the space station. Turn on the sound or go fullscreen. The feed is shown exactly as NASA sends it; on Earth's night side it goes dark and the label says so. |
 | **Spotlight** | NASA's Astronomy Picture of the Day, full-screen. If the APOD service is busy, it falls back to one of several iconic high-resolution NASA images. |
 | **ISS tracker** | ESA's live ground-track map beside live position, altitude, speed and sunlight data, refreshed every few seconds. The header shows the station's speed and altitude wherever you are on the page. |
-| **Solar system** | A top-down view of all eight planets in order from the Sun, each shown with a real NASA photograph and lit from the Sun so it shows its phase as it orbits. Each is labelled with its number and distance in AU, and they orbit at their relative speeds, so Mercury races and Neptune crawls. Select a planet to fly in for a close-up (with its diameter, day and year), then press Esc or **Back to solar system** to zoom out. Deep-sky objects like Andromeda load their photos too. |
+| **Solar system** | A top-down view of all eight planets in order from the Sun, each shown with a real NASA photograph and lit from the Sun so it shows its phase as it orbits. Each planet and the Moon sits **where it really is right now**, labelled with its number and distance in AU. In Live mode they move at true speed (so they barely move); speed time up to 1 day, week or month per second to watch them orbit, and press **Live** to return to now. Select a planet to fly in for a close-up (with its diameter, day and year), then press Esc or **Back to solar system** to zoom out. Deep-sky objects like Andromeda load their photos too. |
 | **Photo archive** | Real images from the NASA Image and Video Library for whatever you selected, ranked for relevance, de-duplicated, and served sharp on any screen. Open any photo full size and step through them with the arrow keys. |
 
 <p align="center">
@@ -40,7 +40,7 @@ Everything below is fetched by the visitor's browser at page load; there is no b
 What is **not** live:
 - **Planet photos** in `assets/planets/` are NASA images downloaded and cropped once (IDs under Credits). They don't change unless regenerated.
 - **Planet facts and distances** (diameter, day, year, AU) are rounded reference values written into `app.js`, not fetched. Moon counts are deliberately left out because they keep changing.
-- **Orbit positions** are illustrative: correct order, relative distances (compressed) and relative speeds, but not computed from real ephemerides, so a planet's position on screen is not where it is in the sky today.
+- **Orbit sizes** are compressed so every ring fits on screen, and orbits are drawn as circles (seen from above). **Directions are real:** each planet's angle around the Sun is its true heliocentric longitude, computed in the browser (`ephemeris.js`) from NASA/JPL's published Keplerian elements; the Moon uses a standard approximation. Checked against known 2025–26 events (equinox, Jupiter and Saturn oppositions, Mars conjunction, full moon) to within about a degree.
 
 **Known limitation:** APOD uses NASA's shared `DEMO_KEY`, which is often rate-limited (HTTP 429) or down (5xx). The site then shows one of several high-resolution archive images instead, and visitors can paste their own free key from [api.nasa.gov](https://api.nasa.gov/) under the spotlight.
 
@@ -49,7 +49,7 @@ What is **not** live:
 - **Sharp images everywhere.** Each photo gets a `srcset` built from NASA's own width data, so phones download small files and retina or 4K screens get large ones. Images NASA only has at low resolution are left out.
 - **Realistic bodies.** Each planet and the Moon is a NASA full-disk photo, cropped to the disk and stored at 160&nbsp;px (about 70&nbsp;KB for all nine). A shading layer turns every frame to face the Sun, and Saturn keeps its photographed rings. The Sun is drawn with limb darkening and a slowly turning granulation texture.
 - **Smooth zoom.** Selecting a planet flies the camera in. The planet travels in a straight line to its spot on screen while the zoom eases in logarithmically, then the camera locks onto the moving planet. Sharper 480&nbsp;px photos load only once a planet fills the view.
-- **Readable orbits.** Orbit spacing blends even steps with the square root of real distance. Inner planets bunch up and outer ones spread out, as in reality, but every ring stays clickable. Speeds follow Kepler's third law, slowed so the outer planets still visibly move.
+- **Readable orbits.** Orbit spacing blends even steps with the square root of real distance. Inner planets bunch up and outer ones spread out, as in reality, but every ring stays clickable. Positions and speeds come from the planets' real orbits, so the scene matches the sky at any moment.
 - **Light on resources.** The muted live video pauses when scrolled away, and ISS data is only fetched while the tracker is on screen.
 - **Accessible.** It works with the keyboard, respects reduced-motion settings, and includes a skip link.
 

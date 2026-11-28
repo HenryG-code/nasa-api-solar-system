@@ -30,7 +30,7 @@
       href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=Barlow+Condensed:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css?v=2026-11-21d" />
+    <link rel="stylesheet" href="./styles.css?v=2026-11-28a" />
   </head>
   <body>
     <a class="skip-link" href="#atlas">Skip to the atlas</a>
@@ -208,14 +208,27 @@
           </button>
 
           <div class="map-top">
-            <div>
-              <p class="kicker">Interactive solar system</p>
+            <div class="map-intro">
+              <p class="kicker">Solar system &middot; real positions</p>
               <h2 id="atlasTitle">Explore the planets</h2>
-              <p class="section-lead">All eight planets in order from the Sun, moving at their relative speeds. Select a planet to fly in for a closer look and see NASA&rsquo;s photos of it.</p>
+              <p class="section-lead">Every planet is where it really is right now. Speed up time to watch them orbit, or select one to fly in.</p>
             </div>
-            <button class="button" id="surpriseButton" type="button">
-              Surprise me <span class="button-arrow" aria-hidden="true"></span>
-            </button>
+
+            <div class="time-bar" id="timeBar">
+              <p class="time-readout" aria-live="off">
+                <span class="time-status" id="timeStatus"><span class="live-dot" aria-hidden="true"></span> Live</span>
+                <time id="simDate"></time>
+              </p>
+              <div class="time-speeds" role="group" aria-label="Speed of time">
+                <button class="time-chip" type="button" data-speed="1" aria-pressed="true">Live</button>
+                <button class="time-chip" type="button" data-speed="86400" aria-pressed="false">1 day/s</button>
+                <button class="time-chip" type="button" data-speed="604800" aria-pressed="false">1 week/s</button>
+                <button class="time-chip" type="button" data-speed="2592000" aria-pressed="false">1 month/s</button>
+              </div>
+              <button class="button button--small" id="surpriseButton" type="button">
+                Surprise me <span class="button-arrow" aria-hidden="true"></span>
+              </button>
+            </div>
           </div>
 
           <div class="map-hud">
@@ -293,6 +306,6 @@
       </div>
     </dialog>
 
-    <script type="module" src="./app.js?v=2026-11-21d"></script>
+    <script type="module" src="./app.js?v=2026-11-28a"></script>
   </body>
 </html>
