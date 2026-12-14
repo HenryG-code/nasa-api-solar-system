@@ -1,8 +1,7 @@
 name: Live site check
 
-# Runs the suite against the deployed site every day (and on demand). If it
-# fails, opens a GitHub issue, or comments on the open one, with a link to
-# the run. When a later run passes, the issue is closed automatically.
+# Only live-site failures open or update a downtime issue. External API
+# failures still fail the run. A fully successful run closes the issue.
 on:
   schedule:
     - cron: "0 6 * * *"
@@ -49,16 +48,18 @@ jobs:
           CI: "true"
           CONTRACT: "1"
 
-      - name: Upload report
+      - name: Upload live and contract reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-live
-          path: playwright-report-live/
+          path: |
+            playwright-report-live/
+            playwright-report/
           retention-days: 14
 
       - name: Open or update an issue on failure
-        if: ${{ failure() && (steps.tests.outcome == 'failure' || steps.contract.outcome == 'failure') }}
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
         uses: actions/github-script@v7
         with:
           script: |
