@@ -5,10 +5,41 @@
 
 import { test, expect } from "@playwright/test";
 
-test.skip(!process.env.CONTRACT, "Real-API contract tests run with CONTRACT=1");
-test.describe.configure({ retries: 1 });
+const videoId = "ROboUHfPUrU";
+
+function hasIssEmbed(page, metadata) {
+  return page.evaluate(({ html, videoId }) => {
+    // Template contents stay inert, so checking the markup never loads the player.
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const src = template.content.querySelector("iframe")?.getAttribute("src");
+    if (!src || !URL.canParse(src)) return false;
+
+    const url = new URL(src);
+    return url.origin === "https://www.youtube.com" && url.pathname === `/embed/${videoId}`;
+  }, { html: metadata.html, videoId });
+}
+
+test("YouTube oEmbed validation accepts missing author and rejects invalid embeds", async ({ page }) => {
+  const embed = (src) => ({ html: `<iframe src="${src}"></iframe>` });
+  const src = `https://www.youtube.com/embed/${videoId}`;
+  expect(await hasIssEmbed(page, embed(`${src}?feature=oembed`))).toBe(true);
+  for (const metadata of [
+    {},
+    { html: "<iframe></iframe>" },
+    { html: `<a href="${src}">Video</a>` },
+    embed(`${src}x`),
+    embed(`https://www.youtube.com.example.org/embed/${videoId}`),
+    embed(`https://www.youtube.com/watch?v=${videoId}`),
+  ]) {
+    expect(await hasIssEmbed(page, metadata), JSON.stringify(metadata)).toBe(false);
+  }
+});
 
 test.describe("external API contracts", () => {
+  test.skip(!process.env.CONTRACT, "Real-API contract tests run with CONTRACT=1");
+  test.describe.configure({ retries: 1 });
+
   test("NASA Image and Video Library search returns images with width metadata", async ({ request }) => {
     const response = await request.get("https://images-api.nasa.gov/search?q=Mars%20global&media_type=image&page_size=5");
     expect(response.status()).toBe(200);
@@ -63,12 +94,12 @@ test.describe("external API contracts", () => {
     expect(position.altitude).toBeLessThan(500);
   });
 
-  test("NASA's ISS live stream still exists on YouTube", async ({ request }) => {
+  test("YouTube oEmbed returns the ISS video iframe", async ({ request, page }) => {
     const response = await request.get(
-      "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=ROboUHfPUrU&format=json",
+      `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`,
     );
     expect(response.status()).toBe(200);
-    expect((await response.json()).author_name).toBe("NASA");
+    expect(await hasIssEmbed(page, await response.json())).toBe(true);
   });
 
   test("ESA's ISS tracker page is reachable", async ({ request }) => {
