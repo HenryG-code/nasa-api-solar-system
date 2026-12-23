@@ -8,11 +8,34 @@ test.describe("live ISS hero", () => {
     await expect(player).toHaveCount(1);
 
     const src = await player.getAttribute("src");
-    expect(src).toContain("youtube-nocookie.com/embed/ROboUHfPUrU");
+    expect(src).toContain("youtube-nocookie.com/embed/1NnJYU17ulc");
     expect(src).toContain("autoplay=1");
     expect(src).toContain("mute=1");
     // The player must not capture clicks meant for the page.
     await expect(player).toHaveCSS("pointer-events", "none");
+  });
+
+  test("switches to the alternate NASA feed after an error, then offers retry", async ({ page }) => {
+    await page.goto("/");
+    const player = page.locator("#heroVideo iframe");
+    const report = (data) => player.evaluate((iframe, payload) => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin: "https://www.youtube-nocookie.com",
+        source: iframe.contentWindow,
+        data: JSON.stringify(payload),
+      }));
+    }, data);
+    await expect(player).toHaveAttribute("src", /1NnJYU17ulc/);
+    await report({ event: "onError", info: 100 });
+    await expect(player).toHaveAttribute("src", /-7rurBIgjgw/);
+    await report({ event: "onStateChange", info: 1 });
+    await expect(page.locator(".hero")).toHaveClass(/is-live/);
+    await expect(page.locator("#heroCredit")).toHaveText("Live: NASA ISS cameras");
+    await report({ event: "onStateChange", info: 0 });
+    await expect(player).toHaveCount(0);
+    await expect(page.locator("#heroCredit")).toHaveText("NASA live feed unavailable");
+    await page.locator("#soundToggle").click();
+    await expect(player).toHaveAttribute("src", /1NnJYU17ulc/);
   });
 
   test("calls to action lead to the atlas and the tracker", async ({ page }) => {
