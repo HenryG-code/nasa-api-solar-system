@@ -5,7 +5,7 @@
 
 import { test, expect } from "@playwright/test";
 
-const videoId = "ROboUHfPUrU";
+const videoId = "1NnJYU17ulc";
 
 function hasIssEmbed(page, metadata) {
   return page.evaluate(({ html, videoId }) => {
