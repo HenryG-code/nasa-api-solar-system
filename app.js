@@ -2210,8 +2210,12 @@ function drawMoonOrbit(context, layout) {
 /* ---------- Live ISS stream (hero) ---------- */
 
 // NASA's official "Live High-Definition Views from the International Space
-// Station" stream, the same one the ISS HDEV page embeds.
-const ISS_STREAM_ID = "ROboUHfPUrU";
+// Station" stream, followed by NASA’s separate ISS camera broadcast.
+const ISS_STREAMS = [
+  { id: "1NnJYU17ulc", credit: "Live: NASA ISS HD Earth views" },
+  { id: "-7rurBIgjgw", credit: "Live: NASA ISS cameras" },
+];
+const STREAM_START_TIMEOUT = 15000;
 const PLAYER_ORIGIN = "https://www.youtube-nocookie.com";
 const PLAYER_PLAYING = 1;
 const PLAYER_ENDED = 0;
@@ -2222,6 +2226,9 @@ const liveStream = {
   daylight: null,
   muted: true,
   inView: true,
+  index: 0,
+  startTimer: 0,
+  awaitingRetry: false,
 };
 
 function initializeLiveStream() {
@@ -2238,7 +2245,7 @@ function initializeLiveStream() {
   }
 
   window.addEventListener("message", (event) => {
-    if (!liveStream.iframe || event.source !== liveStream.iframe.contentWindow) {
+    if (event.origin !== PLAYER_ORIGIN || !liveStream.iframe || event.source !== liveStream.iframe.contentWindow) {
       return;
     }
 
@@ -2260,30 +2267,18 @@ function initializeLiveStream() {
       elements.soundToggle.disabled = false;
       elements.soundToggle.setAttribute("aria-pressed", String(!liveStream.muted));
       elements.soundLabel.textContent = liveStream.muted ? "Sound on" : "Sound off";
-      elements.heroCredit.textContent = "Live: NASA ISS HD Earth views";
+      clearTimeout(liveStream.startTimer);
+      elements.heroCredit.textContent = ISS_STREAMS[liveStream.index].credit;
       liveStream.awaitingRetry = false;
       renderLivePill();
     }
 
-    // Broadcast ended or the player failed: fall back to the still image.
+    // Broadcast ended or the player failed: try the alternate before the still image.
     // (Paused is not "stopped": the page pauses a muted stream off screen.)
     const failed = data?.event === "onError" || state === PLAYER_ENDED;
 
-    if (failed && liveStream.playing) {
-      liveStream.playing = false;
-      hero.classList.remove("is-live");
-
-      if (liveStream.reducedMotion) {
-        // The button is this visitor's only control: turn it into a retry.
-        liveStream.awaitingRetry = true;
-        elements.soundLabel.textContent = "Play live";
-        elements.soundToggle.setAttribute("aria-pressed", "false");
-      } else {
-        elements.soundToggle.hidden = true;
-      }
-
-      elements.heroCredit.textContent = "";
-      renderLivePill();
+    if (failed) {
+      recoverStream();
     }
   });
 
@@ -2291,15 +2286,7 @@ function initializeLiveStream() {
   if (reduceMotion) {
     elements.soundToggle.hidden = false;
     elements.soundLabel.textContent = "Play live";
-    elements.soundToggle.addEventListener(
-      "click",
-      () => {
-        mountStreamPlayer();
-        elements.soundLabel.textContent = "Starting...";
-        elements.soundToggle.disabled = true;
-      },
-      { once: true },
-    );
+    liveStream.awaitingRetry = true;
     return;
   }
 
@@ -2308,6 +2295,11 @@ function initializeLiveStream() {
   // Save bandwidth and CPU: pause a muted stream while the hero is off screen.
   new IntersectionObserver(([entry]) => {
     liveStream.inView = entry.isIntersecting;
+    if (entry.isIntersecting) {
+      armStreamTimeout();
+    } else {
+      clearTimeout(liveStream.startTimer);
+    }
 
     if (!liveStream.muted) {
       return;
@@ -2336,7 +2328,7 @@ function mountStreamPlayer() {
   });
   const iframe = document.createElement("iframe");
 
-  iframe.src = `${PLAYER_ORIGIN}/embed/${ISS_STREAM_ID}?${params}`;
+  iframe.src = `${PLAYER_ORIGIN}/embed/${ISS_STREAMS[liveStream.index].id}?${params}`;
   iframe.title = "NASA live view of Earth from the International Space Station";
   iframe.allow = "autoplay; encrypted-media; picture-in-picture";
   iframe.tabIndex = -1;
@@ -2346,10 +2338,57 @@ function mountStreamPlayer() {
       JSON.stringify({ event: "listening", id: 1, channel: "widget" }),
       PLAYER_ORIGIN,
     );
+    for (const eventName of ["onStateChange", "onError"]) {
+      iframe.contentWindow?.postMessage(
+        JSON.stringify({ event: "command", func: "addEventListener", args: [eventName] }),
+        PLAYER_ORIGIN,
+      );
+    }
+    if (!liveStream.inView && liveStream.muted) {
+      streamCommand("pauseVideo");
+    }
   });
 
   liveStream.iframe = iframe;
   elements.heroVideo.append(iframe);
+  armStreamTimeout();
+}
+
+function armStreamTimeout() {
+  clearTimeout(liveStream.startTimer);
+  if (liveStream.iframe && !liveStream.playing && liveStream.inView) {
+    liveStream.startTimer = setTimeout(recoverStream, STREAM_START_TIMEOUT);
+  }
+}
+
+function recoverStream() {
+  clearTimeout(liveStream.startTimer);
+  liveStream.iframe?.remove();
+  liveStream.iframe = null;
+  liveStream.playing = false;
+  liveStream.muted = true;
+  document.querySelector(".hero").classList.remove("is-live");
+  renderLivePill();
+
+  if (liveStream.index + 1 < ISS_STREAMS.length) {
+    liveStream.index += 1;
+    elements.heroCredit.textContent = "Connecting to alternate NASA feed…";
+    if (!liveStream.reducedMotion) {
+      elements.soundToggle.hidden = true;
+    } else {
+      elements.soundToggle.disabled = true;
+      elements.soundLabel.textContent = "Starting...";
+    }
+    mountStreamPlayer();
+    return;
+  }
+
+  liveStream.awaitingRetry = true;
+  elements.heroCredit.textContent = "NASA live feed unavailable";
+  elements.soundToggle.hidden = false;
+  elements.soundToggle.disabled = false;
+  elements.soundToggle.setAttribute("aria-pressed", "false");
+  elements.soundLabel.textContent = "Retry live";
 }
 
 function streamCommand(func, args = []) {
@@ -2360,15 +2399,17 @@ function streamCommand(func, args = []) {
 }
 
 function toggleStreamSound() {
-  if (!liveStream.iframe) {
+  if (liveStream.awaitingRetry) {
+    liveStream.awaitingRetry = false;
+    liveStream.index = 0;
+    elements.heroCredit.textContent = "";
+    elements.soundLabel.textContent = "Starting...";
+    elements.soundToggle.disabled = true;
+    mountStreamPlayer();
     return;
   }
 
-  if (liveStream.awaitingRetry) {
-    liveStream.awaitingRetry = false;
-    elements.soundLabel.textContent = "Starting...";
-    elements.soundToggle.disabled = true;
-    streamCommand("playVideo");
+  if (!liveStream.iframe) {
     return;
   }
 
