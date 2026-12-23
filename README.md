@@ -31,7 +31,7 @@ Everything below is fetched by the visitor's browser at page load; there is no b
 
 | Source | Endpoint | Refreshed | Cached? |
 | --- | --- | --- | --- |
-| NASA ISS HD Earth views (YouTube) | `youtube-nocookie.com/embed/ROboUHfPUrU` | Live video | No |
+| NASA ISS HD Earth views (YouTube) | `youtube-nocookie.com/embed/1NnJYU17ulc` | Live video | No |
 | ESA ISS tracker | `isstracker.spaceflight.esa.int` (embedded widget) | Live, by ESA's own page | No |
 | [wheretheiss.at](https://wheretheiss.at/) v1 | `api.wheretheiss.at/v1/satellites/25544` | Every 5 s while the tracker is on screen; once a minute otherwise, for the header | No |
 | NASA APOD | `api.nasa.gov/planetary/apod` | Once per page load (NASA publishes one image a day) | No |
@@ -137,7 +137,7 @@ node capture-preview.mjs http://127.0.0.1:3000 preview.png "#atlas"
 - *A third-party widget that can't be resized.* ESA's tracker renders at a fixed 625 px and leaves white edges when stretched. It's shown at native size and only ever scaled down, so it stays sharp.
 
 **How I handle errors:**
-- **The page never depends on one service.** APOD falls back to curated archive images, the hero falls back to a still image if the stream fails or ends, and the gallery shows a clear message.
+- **The page never depends on one service.** APOD falls back to curated archive images, the hero tries a second official NASA ISS stream if the primary stream fails or ends, then offers a retry over the still image, and the gallery shows a clear message.
 - **Polling backs off.** The ISS tracker doubles its delay after each failure (capped at 60 s) and stops entirely while it's off screen or the tab is hidden.
 - **Untrusted input is validated.** APOD video URLs must be `http(s)`, and all API text is escaped before it reaches the page.
 - **Problems become issues.** A daily GitHub Action tests the live site and the real APIs, and opens an issue when either fails. Code reviews file their findings as issues and fix them in pull requests.
